@@ -1,8 +1,8 @@
 /* 英语短词填空 · 离线缓存
    联网时总是取最新页面并更新缓存；断网时改用缓存里的页面。
    模型接口（火山方舟）不经过这里，仍然需要联网。 */
-var CACHE = "ewf-app-v3";
-var SHELL = ["./", "./index.html", "./manifest.webmanifest",
+var CACHE = "ewf-app-v5";
+var SHELL = ["./", "./index.html", "./dict.js", "./manifest.webmanifest",
   "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png"];
 
 self.addEventListener("install", function (e) {

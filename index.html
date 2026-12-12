@@ -107,12 +107,19 @@ textarea.words:focus{border-color:var(--pri);background:#fff}
 
 /* 弹层 */
 .mask{position:fixed;inset:0;background:rgba(31,42,51,.42);z-index:100;animation:fade .15s}
-.sheet{position:fixed;left:0;right:0;bottom:0;z-index:101;max-width:560px;margin:0 auto;background:#fff;border-radius:22px 22px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -8px 30px rgba(0,0,0,.14);animation:up .2s}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:101;max-width:560px;margin:0 auto;background:#fff;border-radius:22px 22px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -8px 30px rgba(0,0,0,.14);animation:up .2s;max-height:82vh;overflow-y:auto;-webkit-overflow-scrolling:touch}
 .sheet-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
 .sheet-h b{font-size:17px}
 .x{width:32px;height:32px;border-radius:50%;background:#f1efe9;color:var(--sub);display:flex;align-items:center;justify-content:center}
-.ws-word{font-size:28px;font-weight:700;line-height:1.3}
-.ws-zh{font-size:17px;margin:6px 0 14px;color:#37424b;min-height:26px}
+.ws-word{font-size:28px;font-weight:700;line-height:1.3;display:flex;align-items:baseline;flex-wrap:wrap;gap:6px}
+.ws-form{font-size:14px;color:var(--sub);font-weight:400}
+.ws-body{margin:6px 0 14px}
+.sense{display:flex;gap:8px;padding:6px 0;font-size:16px;line-height:1.6;border-bottom:1px dashed #ece8de}
+.sense:last-child{border-bottom:0}
+.sense .pos{flex:none;min-width:58px;color:var(--pri);font-weight:700;font-size:14px;padding-top:2px}
+.ws-intext{margin-top:10px;padding:8px 12px;border-left:3px solid #cfe2d8;background:#f4f8f5;border-radius:0 10px 10px 0;font-size:15px;line-height:1.6}
+.ws-note{margin-top:8px;font-size:12px;color:var(--sub)}
+.re-bar{display:flex;align-items:center;justify-content:space-between;font-size:13px;color:var(--sub);padding:0 4px;margin:8px 0 -8px}
 .ws-btns{display:flex;gap:10px}
 .ws-btns .btn{padding:11px 10px;font-size:15px}
 .overlay{position:fixed;inset:0;z-index:110;background:rgba(245,244,239,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px}
@@ -147,9 +154,12 @@ textarea.words:focus{border-color:var(--pri);background:#fff}
 </div>
 <div id="layer"></div>
 
+<script src="dict.js"></script>
 <script>
 (function(){
 "use strict";
+
+var BIGDICT = (typeof window !== "undefined" && window.EWF_DICT) ? window.EWF_DICT : {}; // 6400 多个单词的离线词典（词性 + 多个义项）
 
 /* ===== 自带词典（点单词查中文用） ===== */
 var DICT = {};
@@ -168,12 +178,12 @@ var route = {name:"home"};
 var P = null;          // 当前练习
 var draft = "";        // 首页输入框草稿
 
-function blankState(){ return {settings:{key:"",model:"",difficulty:"mid"}, records:[], wordCache:{}}; }
+function blankState(){ return {settings:{key:"",model:"",tmodel:"",difficulty:"mid"}, records:[], wordCache:{}}; }
 function load(){
   try{
     var raw = localStorage.getItem(KEY); if(!raw) return blankState();
     var o = JSON.parse(raw), d = blankState();
-    if(o.settings){ d.settings.key = o.settings.key||""; d.settings.model = o.settings.model||""; if(DIFF[o.settings.difficulty]) d.settings.difficulty = o.settings.difficulty; }
+    if(o.settings){ d.settings.key = o.settings.key||""; d.settings.model = o.settings.model||""; d.settings.tmodel = o.settings.tmodel||""; if(DIFF[o.settings.difficulty]) d.settings.difficulty = o.settings.difficulty; }
     if(Array.isArray(o.records)) d.records = o.records.filter(function(r){ return r && Array.isArray(r.words) && Array.isArray(r.sentences); });
     if(o.wordCache && typeof o.wordCache==="object") d.wordCache = o.wordCache;
     return d;
@@ -211,8 +221,9 @@ function errText(e){
 }
 
 /* ===== 调用模型 ===== */
-function apiChat(messages, temp){
+function apiChat(messages, temp, useTrans){
   var key = S.settings.key.trim(), model = S.settings.model.trim();
+  if(useTrans && S.settings.tmodel) model = S.settings.tmodel.trim(); // 翻译可以单独指定一个更强的模型
   if(!key || !model) return Promise.reject({code:"noconf"});
   var ctrl = new AbortController();
   var timer = setTimeout(function(){ try{ctrl.abort();}catch(e){} }, 60000);
@@ -318,6 +329,8 @@ function openSettings(){
     '<label class="lbl" for="setKey">火山方舟 API Key</label><input class="inp" id="setKey" type="password" autocomplete="off" value="'+esc(S.settings.key)+'" placeholder="粘贴你的 API Key">'+
     '<label class="lbl" for="setModel" style="margin-top:12px">模型名称或接入点 ID</label><input class="inp" id="setModel" autocomplete="off" value="'+esc(S.settings.model)+'" placeholder="例如以 doubao- 开头的模型名称，或 ep- 开头的接入点 ID">'+
     '<p class="muted" style="margin-top:8px">在火山方舟控制台可以查看。密钥只保存在你这台设备的浏览器里，不会上传到别处。建议先用少量单词试一试。</p>'+
+    '<label class="lbl" for="setTModel" style="margin-top:14px">翻译用的模型（选填）</label><input class="inp" id="setTModel" autocomplete="off" value="'+esc(S.settings.tmodel)+'" placeholder="不填则与上面的模型相同">'+
+    '<p class="muted" style="margin-top:8px">整句翻译对模型要求更高。如果上面填的是轻量模型（名称里带 flash、lite、economy），这里可以填一个你已开通的更强的模型，译文会更通顺。</p>'+
     '<div class="row"><button class="btn plain" data-action="testconn"><span>测试连接</span></button><button class="btn primary" data-action="savesettings"><span>保存</span></button></div>'+
     '<button class="danger" data-action="clearall"><span>清空全部数据</span></button></div>';
   el("layer").appendChild(d);
@@ -325,32 +338,119 @@ function openSettings(){
 function readSettingsInputs(){
   S.settings.key = el("setKey").value.trim();
   S.settings.model = el("setModel").value.trim();
+  S.settings.tmodel = el("setTModel").value.trim();
   save();
+}
+/* ===== 查单词：先查离线词典，查不到再问模型 ===== */
+function lemmaForms(w){ // 把复数、过去式等还原成原形的几种可能
+  var out = [w];
+  function add(x){ if(x && x.length>2 && out.indexOf(x)<0) out.push(x); }
+  if(/ies$/.test(w)) add(w.slice(0,-3)+"y");
+  if(/ied$/.test(w)) add(w.slice(0,-3)+"y");
+  if(/(ss|sh|ch|x|z)es$/.test(w)) add(w.slice(0,-2));
+  if(/es$/.test(w)) add(w.slice(0,-1));
+  if(/s$/.test(w) && !/(ss|us|is)$/.test(w)) add(w.slice(0,-1));
+  if(/ed$/.test(w)){ add(w.slice(0,-2)); add(w.slice(0,-1)); }
+  if(/ing$/.test(w)){ var c = w.slice(0,-3); add(c); add(c+"e"); if(c.length>2 && c.charAt(c.length-1)===c.charAt(c.length-2)) add(c.slice(0,-1)); }
+  if(/ly$/.test(w)) add(w.slice(0,-2));
+  if(/er$/.test(w)) add(w.slice(0,-2));
+  if(/est$/.test(w)) add(w.slice(0,-3));
+  return out;
+}
+function localEntry(word){ // 返回 {head, lines, src} 或 null
+  var forms = lemmaForms(word), i;
+  for(i=0;i<forms.length;i++){ if(BIGDICT[forms[i]] && BIGDICT[forms[i]].length) return {head:forms[i], lines:BIGDICT[forms[i]].slice(0,6), src:"dict"}; }
+  for(i=0;i<forms.length;i++){ if(DICT[forms[i]]) return {head:forms[i], lines:[DICT[forms[i]]], src:"dict"}; }
+  return null;
+}
+function cacheEntry(word){
+  var c = S.wordCache[word];
+  if(!c) return null;
+  if(typeof c === "string") return {head:word, lines:[c], src:"ai"};
+  if(c && Array.isArray(c.senses)){
+    var lines = c.senses.map(function(s){ return (s.pos ? s.pos+" " : "") + s.zh; }).filter(Boolean);
+    if(lines.length) return {head:(c.head||word), lines:lines, src:"ai"};
+  }
+  return null;
+}
+function parseSenses(arr){
+  var out = [];
+  (Array.isArray(arr) ? arr : []).forEach(function(s){
+    if(!s || !s.zh) return;
+    var pos = String(s.pos||"").trim().toLowerCase().replace(/\s+/g,"");
+    if(pos && !/^[a-z.&]{1,8}\.?$/.test(pos)) pos = "";
+    out.push({pos:pos, zh:String(s.zh).trim()});
+  });
+  return out.slice(0,6);
+}
+function sensesHtml(entry){
+  return '<div class="ws-senses">'+entry.lines.map(function(l){
+    var m = String(l).match(/^((?:[a-z]{1,5}\.&\s*)?[a-z]{1,5}\.)\s*(.*)$/i);
+    if(m && m[2]) return '<div class="sense"><span class="pos">'+esc(m[1].replace(/\s+/g,""))+'</span><span>'+esc(m[2])+'</span></div>';
+    return '<div class="sense"><span>'+esc(l)+'</span></div>';
+  }).join("")+'</div>';
+}
+function dictMessages(words, sentence){
+  return [
+    {role:"system", content:"你是一本权威英汉词典的编者。你给出的词性和释义必须准确、常见，绝不编造。"},
+    {role:"user", content:
+      "请按照英汉词典的体例，给出下面英文单词的中文释义。\n\n"+
+      "单词："+words.join(", ")+"\n"+
+      (sentence ? "它出现在这个句子里："+sentence+"\n" : "")+
+      "\n要求：\n"+
+      "1. 列出该单词最常用的词性，每个词性一条；词性用 n.、v.、vt.、vi.、adj.、adv.、prep.、pron.、conj. 等标准缩写。\n"+
+      "2. 每条写出最常用的 1 到 3 个义项，用“；”分隔。不要例句，不要英文解释。\n"+
+      "3. 只写确定、常见的义项，拿不准的不要写。\n\n"+
+      '只输出 JSON，不要输出其他内容，格式：\n{"words":[{"word":"'+words[0]+'","senses":[{"pos":"v.","zh":"义项1；义项2"}]}]}\n'+
+      "words 必须包含上面全部 "+words.length+" 个单词。"}
+  ];
+}
+function aiDict(words, sentence){
+  return apiChat(dictMessages(words, sentence), 0.2).then(function(t){
+    var map = {}, data = parseJson(t);
+    (Array.isArray(data.words) ? data.words : []).forEach(function(x){
+      if(!x || !x.word) return;
+      var w = String(x.word).trim().toLowerCase(), s = parseSenses(x.senses);
+      if(words.indexOf(w)>=0 && s.length) map[w] = s;
+    });
+    return map;
+  });
 }
 function openWordSheet(word, si){
   closeSheet();
+  word = String(word||"").toLowerCase();
   var d = document.createElement("div");
   d.innerHTML = '<div class="mask" data-action="closesheet"></div>'+
     '<div class="sheet" id="wsheet"><div class="sheet-h"><b>查单词</b><button class="x" data-action="closesheet"><span>✕</span></button></div>'+
-    '<div class="ws-word">'+esc(word)+'</div><div class="ws-zh" id="ws-zh">正在查询…</div>'+
+    '<div class="ws-word" id="ws-word"></div><div class="ws-body" id="ws-body"><span class="muted">正在查询词典…</span></div>'+
     '<div class="ws-btns"><button class="btn plain" data-action="speak" data-word="'+esc(word)+'"><span>🔊 朗读</span></button>'+
     (si!=null ? '<button class="btn primary" data-action="sentzh" data-si="'+si+'"><span>翻译整句</span></button>' : '')+
     '</div></div>';
   el("layer").appendChild(d);
-  var zh = null;
-  if(P && P.rec.glossary[word]) zh = P.rec.glossary[word];
-  else if(DICT[word]) zh = DICT[word];
-  else if(S.wordCache[word]) zh = S.wordCache[word];
-  if(zh){ el("ws-zh").textContent = zh; return; }
-  if(!S.settings.key || !S.settings.model){ el("ws-zh").textContent = "自带词典里没有这个词，配置模型后可以在线查询"; return; }
   var sentence = (P && si!=null && P.rec.sentences[si]) ? P.rec.sentences[si].en : "";
-  apiChat([
-    {role:"system", content:"你是一本简明英汉词典。只输出中文释义，不要解释，不超过 16 个字。"},
-    {role:"user", content:"单词："+word+"\n所在句子："+(sentence||"（无）")}
-  ], 0.2).then(function(t){
-    S.wordCache[word] = t.trim(); save();
-    var n = el("ws-zh"); if(n) n.textContent = t.trim();
-  }).catch(function(e){ var n = el("ws-zh"); if(n) n.textContent = "暂时查不到释义"; });
+  var inText = (P && P.rec.glossary) ? P.rec.glossary[word] : null;
+  function draw(entry, note){
+    var hw = el("ws-word"), hb = el("ws-body");
+    if(!hw || !hb) return;
+    hw.innerHTML = '<span>'+esc(entry.head)+'</span>'+(entry.head!==word ? '<span class="ws-form">（原文：'+esc(word)+'）</span>' : '');
+    var html = sensesHtml(entry);
+    if(inText) html += '<div class="ws-intext"><span class="zh-tag">本句中</span><span>'+esc(inText)+'</span></div>';
+    if(entry.src==="ai") html += '<div class="ws-note">以上释义由 AI 生成</div>';
+    if(note) html += '<div class="ws-note">'+esc(note)+'</div>';
+    hb.innerHTML = html;
+  }
+  var e = localEntry(word) || cacheEntry(word);
+  if(e){ draw(e); return; }
+  var none = {head:lemmaForms(word)[0]||word, lines:["离线词典里没有收录这个词"], src:"none"};
+  if(!S.settings.key || !S.settings.model){ draw(none, "在设置里填好模型后，联网点击可以查询"); return; }
+  if(!navigator.onLine){ draw(none, "当前没有网络，联网后再次点击可以查询"); return; }
+  aiDict([word], sentence).then(function(map){
+    var senses = map[word], n = el("ws-body");
+    if(!senses){ draw({head:word, lines:["没有查到这个词的释义"], src:"none"}); return; }
+    S.wordCache[word] = {head:word, senses:senses}; save();
+    if(!n) return; // 查询期间卡片已被关掉，结果留到下次点击时显示
+    draw(cacheEntry(word));
+  }).catch(function(){ draw({head:word, lines:["暂时查不到释义，请稍后再试"], src:"none"}); });
 }
 function speak(t){ try{ if(!window.speechSynthesis) return; speechSynthesis.cancel(); var u = new SpeechSynthesisUtterance(t); u.lang = "en-US"; u.rate = 0.85; speechSynthesis.speak(u); }catch(e){} }
 
@@ -427,7 +527,9 @@ function practiceHtml(){
     var cls = "chip-w" + (usedBy[oi]!=null ? " used" : "") + (P.selOpt===oi ? " sel" : "");
     h += '<button class="'+cls+'" data-action="opt" data-oi="'+oi+'"><span>'+esc(r.words[oi])+'</span></button>';
   });
-  h += '</div></div></div><div class="passage">';
+  h += '</div></div></div>';
+  if(P.fullZh) h += '<div class="re-bar"><span>译文由 AI 生成</span><button class="link" data-action="retrans"><span>重新翻译这篇</span></button></div>';
+  h += '<div class="passage">';
   r.sentences.forEach(function(s, si){
     h += '<div class="sent" data-si="'+si+'"><p>';
     s.parts.forEach(function(p){
@@ -510,8 +612,48 @@ function generate(){
   if(!navigator.onLine){ toast("当前没有网络，无法生成新短文。已有的历史练习仍然可以使用"); return; }
   if(words.length<2){ toast("请至少输入 2 个英文单词，用逗号隔开"); return; }
   if(!S.settings.key || !S.settings.model){ openSettings(); toast("第一次使用，请先填写火山方舟密钥和模型名称"); return; }
-  showLoading("正在用这些单词写短文…", "通常需要 10–30 秒，请不要关闭页面");
+  showLoading("正在用这些单词写短文…", "写完后还会单独翻译一遍，全程大约 20–40 秒，请不要关闭页面");
   attempt(words, 0);
+}
+/* ===== 整句翻译：短文写完后单独翻译一遍，保证通顺 ===== */
+function transMessages(sents){
+  var n = sents.length;
+  var lines = sents.map(function(s, i){ return (i+1)+". "+s.en; }).join("\n");
+  return [
+    {role:"system", content:"你是一位资深的中英翻译，长期翻译英文读物，以译文准确、自然、没有翻译腔著称。"},
+    {role:"user", content:
+      "请把下面这篇英文短文逐句翻译成中文。\n\n"+lines+"\n\n"+
+      "要求：\n"+
+      "1. 短文一共 "+n+" 句，按顺序逐句翻译，每句译文与英文一一对应，不要合并或拆分句子。\n"+
+      "2. 动笔前先通读全文，弄清整段在讲什么，再开始翻译。\n"+
+      "3. 以意译为主：先弄清每个句子真正要表达的意思，再用中国人平时说话、写文章的方式表达出来。不要逐词替换，不要出现生硬的翻译腔。\n"+
+      "4. 忠实原文：不添加原文没有的内容，也不遗漏信息，语气和褒贬要与原文一致。\n"+
+      "5. 代词指谁、动作是谁做的、句子之间的因果和转折，都要根据上下文处理清楚，让前后衔接自然。\n"+
+      "6. 人名和地名使用通行的中文译名，没有通行译名的保留英文。\n\n"+
+      '只输出 JSON，不要输出其他内容，格式：{"zh":["第 1 句的中文译文","第 2 句的中文译文"]}\n'+
+      "zh 数组必须正好包含 "+n+" 个字符串。"}
+  ];
+}
+function translateRecord(rec, n, forceMain){
+  n = n || 0;
+  return apiChat(transMessages(rec.sentences), 0.4, !forceMain).then(function(t){
+    var zh = [];
+    try{ zh = parseJson(t).zh; }catch(e){ zh = []; }
+    var ok = Array.isArray(zh) && zh.length===rec.sentences.length &&
+      zh.every(function(x){ return typeof x==="string" && x.trim(); });
+    if(ok){ rec.sentences.forEach(function(s, i){ s.zh = zh[i].trim(); }); return; }
+    if(n<1) return translateRecord(rec, n+1, forceMain);
+  }).catch(function(e){
+    if(n<1 && !forceMain && S.settings.tmodel) return translateRecord(rec, n+1, true); // 指定的翻译模型不可用时，改用主模型
+  });
+}
+function warmDict(words){ // 输入的单词如果离线词典里没有，提前查好
+  var missing = words.filter(function(w){ return !localEntry(w) && !cacheEntry(w); });
+  if(!missing.length || !navigator.onLine) return Promise.resolve();
+  return aiDict(missing, "").then(function(map){
+    for(var w in map) S.wordCache[w] = {head:w, senses:map[w]};
+    save();
+  }).catch(function(){});
 }
 function attempt(words, n){
   apiChat(genMessages(words), 0.8).then(function(txt){
@@ -521,12 +663,15 @@ function attempt(words, n){
       if(n<2) return attempt(words, n+1);
       hideLoading(); toast("这次生成的短文没有把所有单词都用上，请再试一次"); return;
     }
-    hideLoading();
-    S.records.unshift(rec);
-    if(S.records.length>200) S.records = S.records.slice(0,200);
-    save();
-    P = {rec:rec, selBlank:0, selOpt:null, fullZh:false, zh:{}, notice:""};
-    route.name = "practice"; render();
+    showLoading("短文写好了，正在翻译成通顺的中文…", "同时整理你输入单词的释义");
+    Promise.all([translateRecord(rec, 0, false), warmDict(words)]).then(function(){
+      hideLoading();
+      S.records.unshift(rec);
+      if(S.records.length>200) S.records = S.records.slice(0,200);
+      save();
+      P = {rec:rec, selBlank:0, selOpt:null, fullZh:false, zh:{}, notice:""};
+      route.name = "practice"; render();
+    });
   }).catch(function(e){ hideLoading(); toast(errText(e)); });
 }
 
@@ -583,6 +728,11 @@ document.addEventListener("click", function(e){
   else if(a==="redo"){ P.rec.answers = {}; P.rec.status = "answering"; P.rec.score = 0; P.selBlank = 0; P.selOpt = null; P.zh = {}; P.notice = ""; save(); render(); }
   else if(a==="regen"){ draft = P.rec.words.join(", "); P = null; route.name = "home"; render(); toast("已填入上次的单词，点“生成短文并练习”"); }
   else if(a==="fullzh"){ P.fullZh = !P.fullZh; render(true); }
+  else if(a==="retrans"){
+    if(!navigator.onLine){ toast("重新翻译需要联网"); return; }
+    showLoading("正在重新翻译…", "会通读整篇短文后再翻译");
+    translateRecord(P.rec, 0, false).then(save, save).then(function(){ hideLoading(); render(true); });
+  }
   else if(a==="sentzh"){ var si = +b.getAttribute("data-si"); P.zh[si] = !P.zh[si]; closeSheet(); render(true); }
   else if(a==="speak"){ speak(b.getAttribute("data-word")); }
 });
