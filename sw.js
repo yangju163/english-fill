@@ -1,14 +1,20 @@
 /* 英语短词填空 · 离线缓存
    联网时总是取最新页面并更新缓存；断网时改用缓存里的页面。
    模型接口（火山方舟）不经过这里，仍然需要联网。 */
-var CACHE = "ewf-app-v2";
+var CACHE = "ewf-app-v3";
 var SHELL = ["./", "./index.html", "./manifest.webmanifest",
-  "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png"];
+  "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png"];
 
 self.addEventListener("install", function (e) {
+  // 逐个缓存，单个文件暂时取不到也不影响其他文件
   e.waitUntil(
-    caches.open(CACHE).then(function (c) { return c.addAll(SHELL); })
-      .then(function () { return self.skipWaiting(); })
+    caches.open(CACHE).then(function (c) {
+      return Promise.all(SHELL.map(function (u) {
+        return fetch(new Request(u, { cache: "reload" }))
+          .then(function (r) { if (r.ok) return c.put(u, r); })
+          .catch(function () {});
+      }));
+    }).then(function () { return self.skipWaiting(); })
   );
 });
 
